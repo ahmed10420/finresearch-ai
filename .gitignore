@@ -1,0 +1,46 @@
+﻿# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+
+# Data et index locaux
+data/
+model_cache/
+qdrant_storage/
+qdrant_data/
+storage/
+*.sqlite
+*.db
+
+# Archives et fichiers volumineux
+*.zip
+*.7z
+*.rar
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.npy
+*.npz
+
+# Résultats d'évaluation volumineux
+eval/results/
+eval_old/
+eval/reports/*.csv
+
+# Fichiers temporaires
+*.log
+pdf_cleanup_preview.txt
+.DS_Store

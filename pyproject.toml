@@ -1,0 +1,12 @@
+[project]
+name = "finresearch-ai"
+version = "1.0.0"
+description = "Multi-agent RAG system for annual financial report analysis"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

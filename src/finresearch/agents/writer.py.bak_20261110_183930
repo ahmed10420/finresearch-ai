@@ -1,0 +1,204 @@
+"""Agent REDIGER : tableaux construits en Python, narration LLM contrainte aux faits verifies, controle des nombres."""
+from __future__ import annotations
+
+from ..schemas import CalcResult, ExtractedValue, Issue, Report, Source, Table
+from ..tools.numbers import extract_numbers, numbers_close, scale_variants
+from .common import AgentContext, State, base_value, vkey, yoy_years
+
+WRITER_SYSTEM = """You are the WRITER of a financial research report based on annual reports (10-K).
+Write in the language of the question. Use ONLY the facts provided below. Never invent, round differently,
+estimate or recompute any number: copy figures exactly as given (with unit). After every sentence containing a figure,
+append the source tags provided (e.g. [S1] or [S1][S2]). If a requested fact is missing, say it is unavailable.
+No investment advice, no price forecasts. Return ONLY JSON:
+{"answer": "1-3 sentences answering the question directly, with figures and [S#] tags",
+ "analysis": "short comparison/interpretation (max 150 words) limited to the provided data",
+ "limitations": ["..."]}"""
+
+SCALE_ABBR = {"units": "", "thousands": "k", "millions": "M", "billions": "B", "percent": "%", "ratio": "x", "per_share": ""}
+
+
+def fmt_value(v: ExtractedValue) -> str:
+    s = f"{v.value:,.2f}".rstrip("0").rstrip(".")
+    return f"{s} {SCALE_ABBR.get(v.scale, '')}".strip()
+
+
+def fmt_calc(c: CalcResult) -> str:
+    if c.value is None:
+        return c.note or "n/d"
+    if c.unit == "%":
+        return f"{c.value:.2f}%"
+    if c.unit == "x":
+        return f"{c.value:.2f}x"
+    if c.unit == "USD":
+        return f"{c.value / 1e6:,.2f} M USD"
+    return f"{c.value:,.4g}"
+
+
+def build_sources(state: State) -> tuple[list[Source], dict[str, str]]:
+    """Numerote les sources dans l'ordre d'usage : S1, S2... (chunk_id -> sid)."""
+    sid_of: dict[str, str] = {}
+    sources: list[Source] = []
+    chunks = state.get("chunks", {})
+    quotes = {v.chunk_id: v.quote for v in state.get("values", {}).values()}
+    ordered = [v.chunk_id for v in state.get("values", {}).values()] + [c.chunk_id for c in state.get("passages", [])]
+    for cid in ordered:
+        if cid in sid_of or cid not in chunks:
+            continue
+        ch = chunks[cid]
+        sid = f"S{len(sources) + 1}"
+        sid_of[cid] = sid
+        sources.append(Source(sid=sid, chunk_id=cid, company=ch.company, doc_name=ch.doc_name, fiscal_year=ch.fiscal_year,
+                              page=ch.display_page, quote=quotes.get(cid) or ch.text[:200].replace("\n", " "), url=ch.url))
+    return sources, sid_of
+
+
+def build_tables(state: State, sid_of: dict[str, str]) -> list[Table]:
+    plan, values, calcs = state["plan"], state.get("values", {}), state.get("calcs", [])
+    years = sorted(set(plan.fiscal_years) | {v.fiscal_year for v in values.values()}) or [0]
+    tables: list[Table] = []
+    metrics = list(dict.fromkeys(v.metric for v in values.values()))
+    if metrics:
+        rows = []
+        for e in plan.entities:
+            for m in metrics:
+                row = [e, m]
+                for y in years:
+                    v = values.get(vkey(e, y, m))
+                    row.append(f"{fmt_value(v)} [{sid_of.get(v.chunk_id, '?')}]" if v else "n/d")
+                rows.append(row)
+        tables.append(Table(title="Valeurs extraites (telles que publiees)", columns=["Entreprise", "Indicateur", *[str(y or "-") for y in years]], rows=rows))
+    ok = [c for c in calcs if c.status != "error"]
+    if ok:
+        names = list(dict.fromkeys(c.name for c in ok))
+        rows = []
+        for e in plan.entities:
+            for n in names:
+                row = [e, n]
+                for y in years:
+                    c = next((c for c in ok if c.entity == e and c.name == n and c.fiscal_year == y), None)
+                    row.append(fmt_calc(c) if c and c.status == "ok" else "n/d")
+                rows.append(row)
+        tables.append(Table(title="Calculs (executes en Python)", columns=["Entreprise", "Calcul", *[str(y or "-") for y in years]], rows=rows))
+    return tables
+
+
+def _facts(state: State, sid_of: dict[str, str]) -> str:
+    lines = ["VALUES:"]
+    for v in state.get("values", {}).values():
+        lines.append(f"- {v.metric} | {v.entity} | FY{v.fiscal_year} | {fmt_value(v)} | [{sid_of.get(v.chunk_id, '?')}]")
+    lines.append("CALCULATIONS (computed in Python, exact):")
+    for c in state.get("calcs", []):
+        if c.status == "ok":
+            cites = "".join(f"[{sid_of.get(cid, '?')}]" for cid in dict.fromkeys(c.input_sources.values()))
+            lines.append(f"- {c.name} | {c.entity} | FY{c.fiscal_year} | {fmt_calc(c)} | cite {cites}")
+        else:
+            lines.append(f"- {c.name} | {c.entity} | FY{c.fiscal_year} | UNAVAILABLE ({c.note})")
+    for p in state.get("passages", []):
+        lines.append(f"PASSAGE [{sid_of.get(p.chunk_id, '?')}] (p.{p.display_page}): {p.text[:1800]}")
+    return "\n".join(lines)
+
+
+def allowed_numbers(state: State) -> list[float]:
+    nums: list[float] = []
+    for v in state.get("values", {}).values():
+        nums += scale_variants(v.value) + scale_variants(base_value(v))
+    for c in state.get("calcs", []):
+        if c.value is not None:
+            nums += scale_variants(c.value)
+            nums.append(abs(c.value))
+    for p in state.get("passages", []):
+        nums += extract_numbers(p.text, skip_years=False)
+    return nums
+
+
+def unsupported_numbers(text: str, allowed: list[float]) -> list[float]:
+    bad = []
+    for n in extract_numbers(text, skip_years=True, skip_small_ints=True):
+        if not any(numbers_close(n, a) or numbers_close(abs(n), abs(a)) for a in allowed):
+            bad.append(n)
+    return bad
+
+
+def write_node(state: State, ctx: AgentContext) -> dict:
+    plan = state["plan"]
+    sources, sid_of = build_sources(state)
+    tables = build_tables(state, sid_of)
+    issues: list[Issue] = state.get("issues", [])
+    user = f"Question: {state['question']}\nExpected unit: {plan.answer_unit or 'as in the report'}\n\n{_facts(state, sid_of)}"
+    limitations: list[str] = []
+    answer = analysis = ""
+    allowed = allowed_numbers(state)
+
+    # Bloquer une réponse si un calcul demandé est indisponible
+    if plan.computations and not any(
+        c.status == "ok" and c.value is not None
+        for c in state.get("calcs", [])
+    ):
+        report = Report(
+            question=state["question"],
+            answer="Calcul financier indisponible : données vérifiées insuffisantes.",
+            analysis="",
+            limitations=[
+                "Impossible de calculer le résultat demandé avec les données disponibles.",
+                *[
+                    f"[{i.code}] {i.message}"
+                    for i in issues
+                    if i.severity == "error"
+                ],
+            ],
+            tables=tables,
+            sources=sources,
+            issues=issues,
+            plan=plan,
+        )
+        return {
+            "report": report,
+            "trace": state.get("trace", []) + [
+                "WRITER: calcul indisponible, génération bloquée"
+            ],
+        }
+
+    # Ne pas générer de résultat financier sans données vérifiées
+    if (
+        plan.question_type != "qualitative"
+        and not state.get("values")
+        and not any(c.status == "ok" for c in state.get("calcs", []))
+    ):
+        report = Report(
+            question=state["question"],
+            answer="Données financières vérifiées insuffisantes pour répondre.",
+            analysis="",
+            limitations=["Aucune valeur financière fiable disponible."],
+            tables=tables,
+            sources=sources,
+            issues=issues,
+            plan=plan,
+        )
+        return {
+            "report": report,
+            "trace": state.get("trace", []) + [
+                "WRITER: réponse bloquée faute de données vérifiées"
+            ],
+        }
+
+    try:
+        data = ctx.llm.complete_json(WRITER_SYSTEM, user, max_tokens=900)
+        bad = unsupported_numbers(f"{data.get('answer', '')} {data.get('analysis', '')}", allowed)
+        if bad:  # une seule reecriture, avec retour explicite
+            data = ctx.llm.complete_json(
+                WRITER_SYSTEM, user + f"\n\nYour previous draft contained numbers that are not in the facts: {bad}. Rewrite using only the provided figures.",
+                max_tokens=900)
+            bad = unsupported_numbers(f"{data.get('answer', '')} {data.get('analysis', '')}", allowed)
+            if bad:
+                limitations.append(f"Nombres non verifies dans la redaction : {bad}")
+        answer, analysis = str(data.get("answer", "")), str(data.get("analysis", ""))
+        limitations += [str(x) for x in data.get("limitations", []) or []]
+    except Exception as e:
+        answer = "Redaction indisponible : voir les tableaux de valeurs et de calculs."
+        limitations.append(f"Erreur de redaction : {e}")
+    for i in issues:
+        if i.severity == "error":
+            limitations.append(f"[{i.code}] {i.message}")
+    report = Report(question=state["question"], answer=answer, analysis=analysis, limitations=list(dict.fromkeys(limitations)),
+                    tables=tables, sources=sources, issues=issues, plan=plan)
+    return {"report": report, "trace": state.get("trace", []) + ["WRITER: rapport genere"]}
