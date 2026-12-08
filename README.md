@@ -145,3 +145,4 @@ Les métriques de recherche ne garantissent pas l'exactitude des réponses gén�
 
 [SEC EDGAR](https://www.sec.gov/edgar/search/) · [FinanceBench](https://github.com/patronus-ai/financebench) · [BGE-M3](https://huggingface.co/BAAI/bge-m3) · [BGE Reranker](https://huggingface.co/BAAI/bge-reranker-v2-m3) · [LangGraph](https://github.com/langchain-ai/langgraph)
 
+Ahmed Gaabi - Yassine moaffak Haddar - Younes Abdelkefi
