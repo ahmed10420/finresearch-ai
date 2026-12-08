@@ -16,9 +16,7 @@ class Reranker:
         self.model_name = model_name or settings.rerank_model
         self._model = None
 
-    def rerank(self, query: str, chunks: list[Chunk], top_k: int) -> list[Chunk]:
-        if not chunks:
-            return []
+    def ensure_model(self):
         if self._model is None:
             from sentence_transformers import CrossEncoder
 
@@ -34,6 +32,12 @@ class Reranker:
             )
 
             print("[RERANKER] Device:", self._model.device)
+        return self._model
+
+    def rerank(self, query: str, chunks: list[Chunk], top_k: int) -> list[Chunk]:
+        if not chunks:
+            return []
+        self.ensure_model()
         with PROFILE.stage("retrieval.rerank", pairs=len(chunks)):
             scores = self._model.predict([(query, c.contextual()[:2000]) for c in chunks], batch_size=1 if str(self._model.device).startswith("cuda") else 32,
                                          show_progress_bar=False)

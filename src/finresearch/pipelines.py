@@ -52,7 +52,7 @@ def _result(answer: str, sources: list[Chunk], retrieved: list[Chunk], derived=N
     }
 
 
-def make_pipeline(config: str, llm: LLM, corpus, *, rag_k: int = 6):
+def make_pipeline(config: str, llm: LLM, corpus, *, rag_k: int = 6, retriever_mode: str | None = None):
     """Retourne fn(question, scope=None) -> dict(answer, sources, retrieved, derived, report, issues, trace)."""
     from .retrieval.hybrid import Retriever
 
@@ -64,7 +64,8 @@ def make_pipeline(config: str, llm: LLM, corpus, *, rag_k: int = 6):
     if config == "B":
         retriever = Retriever(corpus, mode="dense", rerank=False, table_boost=0)
     else:
-        retriever = Retriever(corpus, mode="hybrid", rerank=True)
+        from .retrieval.r2b import make_retriever
+        retriever = make_retriever(corpus, mode=retriever_mode)
 
     if config in {"B", "C"}:
         def run_rag(question, scope=None):

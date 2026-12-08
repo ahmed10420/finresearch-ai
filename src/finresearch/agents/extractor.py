@@ -88,8 +88,12 @@ def extract_node(state: State, ctx: AgentContext) -> dict:
             queries += retrieval_queries(entity, year or None, m, plan.metric_descriptions.get(m))
         if attempt and plain_revenue and "revenue" in metrics:
             queries.append(f"{entity} fiscal year {year} reported total revenue consolidated income statements actual GAAP")
-        hits = ctx.retriever.search_multi(queries, k=k, filters=_filters(ctx, entity, scope),
-                                          rerank_query=queries[0] if len(queries) == 1 else f"{entity} {year} " + ", ".join(metrics))
+        rq = queries[0] if len(queries) == 1 else f"{entity} {year} " + ", ".join(metrics)
+        if hasattr(ctx.retriever, "search_planned"):
+            hits = ctx.retriever.search_planned(queries, metrics=metrics, k=k,
+                                                filters=_filters(ctx, entity, scope), rerank_query=rq)
+        else:
+            hits = ctx.retriever.search_multi(queries, k=k, filters=_filters(ctx, entity, scope), rerank_query=rq)
         if plain_revenue and metrics == ["revenue"]:
             hits = [c for c in hits if not is_pro_forma(corpus, c)]
         for c in hits:

@@ -35,9 +35,9 @@ def ingest_pdf(path: Path, company: str | None = None, fiscal_year: int | None =
     return get_corpus().add_chunks(chunks)
 
 
-def analyze(question: str, scope: dict | None = None, config: str = "E"):
+def analyze(question: str, scope: dict | None = None, config: str = "E", *, retriever_mode: str | None = None):
     """Execute une configuration et retourne (resultat, usage)."""
-    fn = make_pipeline(config, get_llm(), get_corpus())
+    fn = make_pipeline(config, get_llm(), get_corpus(), retriever_mode=retriever_mode)
     from .tools.profiling import PROFILE
     import time as _time
 
@@ -49,6 +49,7 @@ def analyze(question: str, scope: dict | None = None, config: str = "E"):
     after = USAGE.snapshot()
     usage = {k: round(after[k] - before[k], 4) for k in after}
     usage["wall_s"] = round(wall, 3)
+    usage["retriever_mode"] = "none" if config == "A" else "dense" if config == "B" else (retriever_mode or settings.retriever_mode)
     usage["profile"] = PROFILE.snapshot()
     if res.get("report") is not None:
         res["report"].usage = usage

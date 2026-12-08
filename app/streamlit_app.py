@@ -40,6 +40,9 @@ with st.sidebar:
     st.divider()
     config = st.selectbox("Configuration", CONFIGS, index=CONFIGS.index("E"),
                           help="A LLM seul · B RAG classique · C RAG avancé · D +calculateur · E multi-agents complet")
+    modes = ["r2b", "legacy"]
+    mode = st.selectbox("Retriever", modes, index=modes.index(settings.retriever_mode) if settings.retriever_mode in modes else 0,
+                        help="R2b optimisé · legacy pour comparaison. A et B gardent leurs baselines.")
     doc_scope = st.selectbox("Limiter à un document", ["(tous)"] + sorted(docs))
 
 example = "Compare l'évolution du chiffre d'affaires et de la marge nette de deux entreprises sur trois exercices. Cite les rapports et pages utilisés."
@@ -47,7 +50,7 @@ question = st.text_area("Question", value=example, height=90)
 if st.button("Analyser", type="primary"):
     scope = {} if doc_scope == "(tous)" else {"doc_name": doc_scope}
     with st.spinner("Les agents travaillent…"):
-        res, usage = analyze(question, scope, config)
+        res, usage = analyze(question, scope, config, retriever_mode=mode)
     rep = res.get("report")
     st.subheader("Réponse")
     # Escape currency dollars so Streamlit does not interpret $...$ as LaTeX.
