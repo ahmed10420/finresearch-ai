@@ -7,6 +7,7 @@ from __future__ import annotations
 import tempfile
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -28,6 +29,7 @@ class AskRequest(BaseModel):
     config: str = "E"
     doc_name: str | None = None
     company: str | None = None
+    retriever_mode: Literal["legacy", "r2b"] | None = None
 
 
 @app.get("/health")
@@ -62,7 +64,7 @@ def analyze_endpoint(req: AskRequest):
     if req.config not in CONFIGS:
         raise HTTPException(400, f"config doit etre dans {CONFIGS}")
     scope = {k: v for k, v in {"doc_name": req.doc_name, "company": req.company}.items() if v}
-    res, usage = analyze(req.question, scope, req.config)
+    res, usage = analyze(req.question, scope, req.config, retriever_mode=req.retriever_mode)
     rid = uuid.uuid4().hex[:12]
     if res.get("report"):
         _REPORTS[rid] = res["report"]

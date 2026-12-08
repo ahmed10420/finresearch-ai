@@ -26,6 +26,7 @@ def main() -> None:
     a = sub.add_parser("ask")
     a.add_argument("question")
     a.add_argument("--config", default="E")
+    a.add_argument("--retriever-mode", choices=["legacy", "r2b"], default=None)
     a.add_argument("--doc", default=None, help="limite la recherche a un document indexe (ex: 3M_2018_10K)")
     a.add_argument("--pdf", default=None, help="exporte le rapport (config E) en PDF")
     sub.add_parser("stats")
@@ -59,7 +60,7 @@ def main() -> None:
         from .services import analyze
 
         scope = {"doc_name": args.doc} if args.doc else None
-        res, usage = analyze(args.question, scope, args.config)
+        res, usage = analyze(args.question, scope, args.config, retriever_mode=args.retriever_mode)
         print(res["answer"])
         prof = usage.pop("profile", None)
         print("\nUsage:", usage)

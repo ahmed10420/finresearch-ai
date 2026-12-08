@@ -33,6 +33,7 @@ class Settings:
     price_out = float(os.getenv("LLM_PRICE_OUT", "0"))
 
     # Retrieval
+    retriever_mode = os.getenv("RETRIEVER_MODE", "r2b").strip().lower()
     embed_model = os.getenv("EMBED_MODEL", "BAAI/bge-m3")
     query_prefix = os.getenv("EMBED_QUERY_PREFIX", "")      # ex: "query: " pour e5
     passage_prefix = os.getenv("EMBED_PASSAGE_PREFIX", "")  # ex: "passage: " pour e5
