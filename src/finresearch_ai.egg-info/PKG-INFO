@@ -1,5 +1,0 @@
-Metadata-Version: 2.4
-Name: finresearch-ai
-Version: 1.0.0
-Summary: Multi-agent RAG system for annual financial report analysis
-Requires-Python: >=3.10
